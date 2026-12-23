@@ -16,6 +16,11 @@ import (
 	"github.com/nizarcan/cfap/internal/token"
 )
 
+// maxIdleUpstreamConns replaces Go's default of 2 per host. With more clients
+// than that, nearly every HTTP/1.1 request would open a new connection, which
+// under load runs the machine out of ephemeral ports.
+const maxIdleUpstreamConns = 64
+
 // Handler wraps a ReverseProxy and its transport.
 type Handler struct {
 	proxy     *httputil.ReverseProxy
@@ -129,6 +134,7 @@ func newTransport(insecure bool, caBundle string) (*http.Transport, error) {
 		transport = &http.Transport{Proxy: http.ProxyFromEnvironment}
 	}
 	transport.ForceAttemptHTTP2 = true
+	transport.MaxIdleConnsPerHost = maxIdleUpstreamConns
 
 	tlsConfig := transport.TLSClientConfig
 	if tlsConfig == nil {

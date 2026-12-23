@@ -8,12 +8,14 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -339,5 +341,55 @@ func TestProxyStreamsResponses(t *testing.T) {
 	}
 	if string(rest) != "second\n" {
 		t.Errorf("rest = %q", rest)
+	}
+}
+
+func TestProxyReusesUpstreamConnections(t *testing.T) {
+	const clients = 16
+	var opened atomic.Int32
+	arrived := make(chan struct{}, clients)
+	release := make(chan struct{})
+	upstream := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		arrived <- struct{}{}
+		<-release
+		io.WriteString(w, "ok")
+	}))
+	upstream.Config.ConnState = func(_ net.Conn, state http.ConnState) {
+		if state == http.StateNew {
+			opened.Add(1)
+		}
+	}
+	upstream.Start()
+	defer upstream.Close()
+
+	h, err := NewHandler(endpointFromLine(t, "8443 "+upstream.URL+" -"), nil, "", log.New(io.Discard, "", 0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer h.CloseIdleConnections()
+
+	burst := func() {
+		var wg sync.WaitGroup
+		for range clients {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("GET", "/", nil))
+			}()
+		}
+		for range clients {
+			<-arrived
+		}
+		for range clients {
+			release <- struct{}{}
+		}
+		wg.Wait()
+	}
+	burst()
+	first := opened.Load()
+	time.Sleep(50 * time.Millisecond)
+	burst()
+	if again := opened.Load() - first; again > 2 {
+		t.Errorf("second burst of %d requests opened %d new upstream connections", clients, again)
 	}
 }

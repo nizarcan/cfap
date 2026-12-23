@@ -26,6 +26,7 @@ Requests are forwarded with `httputil.ReverseProxy`:
 - Upstream path prefixes join with the incoming path: upstream `/api/` plus request `/foo` becomes `/api/foo`, request `/` becomes `/api/`, and an empty upstream path leaves the request path unchanged. Query strings are preserved.
 - The `Host` header is the upstream host, including a non-default port and omitting the scheme's default port.
 - With a stored token, `CF-Access-Client-Id` and `CF-Access-Client-Secret` are set, overriding any incoming values. With token `-`, incoming Access headers pass through untouched. If a referenced token is missing at startup or reload, cfap logs a warning and serves that endpoint without replacing headers.
+- Up to 64 idle upstream connections are kept per endpoint for reuse.
 - Responses stream with `FlushInterval` set to -1, so SSE and websocket upgrades work without buffering.
 
 ## TLS
